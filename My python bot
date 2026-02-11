@@ -1,0 +1,60 @@
+# pip install stellar-sdk bip39 ed25519-hd-key  # or similar for derivation
+import bip39
+from ed25519_hd_key import derive_path  # or use a working fork
+from stellar_sdk import Server, Keypair, TransactionBuilder, Network, Asset
+
+HORIZON_URL = "https://api.mainnet.minepi.com"
+server = Server(horizon_url=HORIZON_URL)
+
+# === NEVER store or commit this ===
+MNEMONIC = "resource proud split light belt position runway throw around dream tool cricket magnet amazing medal throw play noble patrol goose midnight another trash lawn"
+
+# Derive seed from mnemonic (Pi uses standard BIP-39 + ed25519 path, often m/44'/314159'/0'/0' or similar)
+seed = bip39.mnemonic_to_seed(MNEMONIC, passphrase="")  # Pi may use empty or "pi network" passphrase — test!
+# Common path for Pi/Stellar-like: m/44'/314159'/0'/0'  (314159 is Pi's coin type in some forks)
+derived = derive_path(seed, "m/44'/314159'/0'/0'")
+private_key = derived.key  # 32-byte seed
+
+source_keypair = Keypair.from_raw_ed25519_seed(private_key)
+
+print("Your public key:", source_keypair.public_key)  # Verify this matches your wallet's G... address!
+
+destination_address = "MDFNWH6ZFJVHJDLBMNOUT35X4EEKQVJAO3ZDL4NL7VQJLC4PJOQFWAAAAAAM3ZQ5IDCAW"  # Cleaned — but verify it's correct!
+
+# Pi's network passphrase — THIS IS OFTEN THE POINT OF FAILURE
+# Try these in order (from community sources):
+NETWORK_PASSPHRASE = "Pi Network Mainnet"          # common guess
+# or "Pi Network" or "Pi Mainnet ; February 2025" etc. — you may need to experiment or find exact via Pi dev community
+
+base_fee = 100  # stroops — safe starting point
+
+try:
+    source_account = server.load_account(source_keypair.public_key)
+except Exception as e:
+    print("Account load failed — wrong public key or network?", e)
+    exit()
+
+tx_builder = TransactionBuilder(
+    source_account=source_account,
+    network_passphrase=NETWORK_PASSPHRASE,
+    base_fee=base_fee
+)
+
+tx_builder.set_timeout(300)  # seconds, not 1387
+
+tx_builder.append_payment_op(
+    destination=destination_address,
+    amount="1388",  # string, can be "1388" or "1388.0000000"
+    asset=Asset.native()  # PI is native
+)
+
+tx = tx_builder.build()
+
+tx.sign(source_keypair)
+
+try:
+    response = server.submit_transaction(tx)
+    print("Success! Hash:", response['hash'])
+except Exception as e:
+    print("Submission failed:", str(e))
+    # Common errors: invalid network passphrase, insufficient sequence, low fee, memo required?, etc.
